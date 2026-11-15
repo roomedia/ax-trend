@@ -1,55 +1,33 @@
 name: unicode-fixer-ci
+
 on:
   issues:
     types: [opened, edited]
   issue_comment:
     types: [created]
 
+permissions:
+  contents: read
+  issues: write
+
+# 같은 이슈에 대해 편집 이벤트가 연달아 와도 수정이 겹치지 않게 직렬화한다.
+concurrency:
+  group: unicode-fixer-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
 jobs:
   fix-unicode:
     runs-on: ubuntu-latest
-    permissions:
-      issues: write
     steps:
       - uses: actions/checkout@v4
+
+      # 디코더 회귀 방지 — 인라인 파이썬·셸 조립으로 되돌아가는 것을 잡는다.
+      - name: Decoder self-test
+        run: python3 -u .github/scripts/fix_unicode_issues.py --self-test
+
       - name: Run Unicode Fixer
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # Get issue number from GitHub event context
-          ISSUE_NUMBER=$(curl -s https://api.github.com/repos/${GITHUB_REPOSITORY}/issues/${GITHUB_EVENT_ISSUE_NUMBER} | jq '.number')
-          # Fallback for different event types
-          if [ -z "$ISSUE_NUMBER" ]; then
-            ISSUE_NUMBER=$(echo '${GITHUB_EVENT_ISSUE_NUMBER}' | grep -oE '[0-9]+')
-          fi
-          
-          python3 -c "
-          import os, subprocess, json, re
-
-          def decode_unicode(text):
-              if not text: return text
-              try:
-                  return text.encode('utf-8').decode('unicode-escape')
-              except Exception:
-                  return re.sub(r'\u([0-9a-fA-F]{4})', lambda m: chr(int(m.group(1), 16)), text)
-
-          def process_issue(issue_number):
-              cmd = f'gh issue view {issue_number} --json title,body'
-              res = subprocess.run(cmd, shell=True, capture_output=True, text=True)
-              if res.returncode != 0:
-                  return
-
-              data = json.loads(res.stdout)
-              title = data['title']
-              body = data['body']
-
-              if '\u' in title or '\u' in body:
-                  new_title = decode_unicode(title)
-                  new_body = decode_unicode(body)
-                  with open('tmp_body.txt', 'w', encoding='utf-8') as f:
-                      f.write(new_body)
-                  update_cmd = f'gh issue edit {issue_number} --title {json.dumps(new_title, ensure_ascii=False)} --body-file tmp_body.txt'
-                  subprocess.run(update_cmd, shell=True)
-
-          process_issue('${GITHUB_EVENT_ISSUE_NUMBER}')
-          "
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: python3 -u .github/scripts/fix_unicode_issues.py
