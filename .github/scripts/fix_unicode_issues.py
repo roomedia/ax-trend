@@ -35,7 +35,9 @@ def _fold_surrogates(text: str) -> str:
     if not any(0xD800 <= ord(ch) <= 0xDFFF for ch in text):
         return text
     try:
-        return text.encode("utf-16", "surrogatepass").decode("utf-16")
+        # Use little‑endian UTF‑16 without a BOM to avoid introducing a
+        # zero‑width no‑break space (U+FEFF) at the start of the string.
+        return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le")
     except UnicodeError:
         return text
 
